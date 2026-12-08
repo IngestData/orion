@@ -64,6 +64,18 @@ function transform(record) { return record; }
 	}
 }
 
+func TestCriticalRules_SkippedInInlineAndBlockComments(t *testing.T) {
+	code := `const value = 1; // eval("commented");
+/*
+fetch("https://example.invalid");
+*/
+function transform(record) { return record; }`
+	findings := New().Scan(code)
+	if hasRule(findings, "dynamic-exec") || hasRule(findings, "network-request") {
+		t.Errorf("expected critical rules to ignore inline and block comments, got: %+v", findings)
+	}
+}
+
 func TestWarningRule_StillFiresInComments(t *testing.T) {
 	code := `// password: "hardcoded1234567890"`
 	findings := New().Scan(code)

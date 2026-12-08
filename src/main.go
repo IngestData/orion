@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Ingestdata/orion/src/javascript"
+	"github.com/Ingestdata/orion/src/python"
 	"github.com/Ingestdata/orion/src/scan"
 )
 
@@ -51,6 +52,7 @@ func main() {
 
 	registry := map[string]scan.Language{
 		"javascript": javascript.New(),
+		"python":     python.New(),
 	}
 
 	mux := http.NewServeMux()
@@ -100,9 +102,9 @@ func handleScan(registry map[string]scan.Language) http.HandlerFunc {
 		}
 
 		// Default to javascript when omitted: proto and orion deploy independently with no
-		// atomic joint rollout, so an orion redeploy ahead of proto's own update must not
-		// start hard-rejecting proto's current (language-less) request shape. Drop this
-		// default once a second language ships and proto always sends one explicitly.
+		// atomic joint rollout, so an orion redeploy ahead of proto's language field must not
+		// start hard-rejecting proto's language-less request shape. Keep this until proto
+		// always sends a language explicitly.
 		language := req.Language
 		if language == "" {
 			language = "javascript"
