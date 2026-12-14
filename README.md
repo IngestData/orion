@@ -11,3 +11,8 @@ In addition to Vulnerabilites, Memory leaks and other issues Orion will also che
 
 Beyond scanning the transformer code in order to determine its intentions, orion must also ensure that the transformer is always sanatizing its input and output. This is to ensure that the transformer code is not passing any malicious content through pipe as code and later executing it in the transformer runtime.
 
+Orion currently supports JavaScript and Python transformer scans. Send a `language` value of
+`javascript` or `python` with the source in the `/scan` request; requests that omit `language`
+continue to use JavaScript for backward compatibility. Both scanners are heuristic static
+analysis passes, not language parsers, and report findings using the shared severity format.
+

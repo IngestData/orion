@@ -7,7 +7,6 @@
 package javascript
 
 import (
-	"bufio"
 	"regexp"
 	"strings"
 
@@ -92,23 +91,25 @@ func (Scanner) Scan(code string) []scan.Finding {
 		})
 	}
 
-	scanner := bufio.NewScanner(strings.NewReader(code))
-	lineNo := 0
-	for scanner.Scan() {
-		lineNo++
-		line := scanner.Text()
-
-		// Skip line/block comment lines for the hard-blocking rules only, so a commented-out
-		// example in a docstring doesn't itself get flagged - still scan comments for the
-		// advisory heuristics below since a real secret left in a comment is still a leak.
-		trimmed := strings.TrimSpace(line)
-		isComment := strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "*")
-
+	lines := strings.Split(code, "\n")
+	activeLines := stripComments(lines)
+	for i, line := range lines {
+		lineNo := i + 1
 		for _, r := range lineRules {
-			if isComment && r.severity == scan.SeverityCritical {
+			// Keep scanning comments for advisory findings: a credential in a comment can
+			// still be accidentally committed or exposed.
+			if r.severity == scan.SeverityWarning {
+				if r.pattern.MatchString(line) {
+					findings = append(findings, scan.Finding{
+						Rule:     r.name,
+						Severity: r.severity,
+						Message:  r.message,
+						Line:     lineNo,
+					})
+				}
 				continue
 			}
-			if r.pattern.MatchString(line) {
+			if r.pattern.MatchString(activeLines[i]) {
 				findings = append(findings, scan.Finding{
 					Rule:     r.name,
 					Severity: r.severity,
@@ -129,4 +130,81 @@ func (Scanner) Scan(code string) []scan.Finding {
 	}
 
 	return findings
+}
+
+// stripComments blanks JavaScript comments while preserving quoted text and line numbers.
+func stripComments(lines []string) []string {
+	const (
+		normal = iota
+		singleQuoted
+		doubleQuoted
+		templateQuoted
+		lineComment
+		blockComment
+	)
+
+	activeLines := make([]string, len(lines))
+	state := normal
+	escaped := false
+	for lineIndex, line := range lines {
+		var active strings.Builder
+		for i := 0; i < len(line); i++ {
+			ch := line[i]
+			next := byte(0)
+			if i+1 < len(line) {
+				next = line[i+1]
+			}
+
+			switch state {
+			case lineComment:
+				active.WriteByte(' ')
+			case blockComment:
+				if ch == '*' && next == '/' {
+					active.WriteString("  ")
+					state = normal
+					i++
+				} else {
+					active.WriteByte(' ')
+				}
+			case singleQuoted, doubleQuoted, templateQuoted:
+				active.WriteByte(ch)
+				if escaped {
+					escaped = false
+				} else if ch == '\\' {
+					escaped = true
+				} else if (state == singleQuoted && ch == '\'') ||
+					(state == doubleQuoted && ch == '"') ||
+					(state == templateQuoted && ch == '`') {
+					state = normal
+				}
+			default:
+				if ch == '/' && next == '/' {
+					state = lineComment
+					active.WriteString("  ")
+					i++
+					continue
+				}
+				if ch == '/' && next == '*' {
+					state = blockComment
+					active.WriteString("  ")
+					i++
+					continue
+				}
+				active.WriteByte(ch)
+				switch ch {
+				case '\'':
+					state = singleQuoted
+				case '"':
+					state = doubleQuoted
+				case '`':
+					state = templateQuoted
+				}
+			}
+		}
+		activeLines[lineIndex] = active.String()
+		if state == lineComment {
+			state = normal
+		}
+	}
+	return activeLines
 }
